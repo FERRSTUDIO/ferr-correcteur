@@ -1,0 +1,7 @@
+config.json
+journal.txt
+historique.json
+__pycache__/
+build/
+dist/
+*.spec
