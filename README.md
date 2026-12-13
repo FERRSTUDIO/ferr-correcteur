@@ -1,5 +1,7 @@
 # Ferr Correcteur
 
+**Français** · [English](README.en.md)
+
 Corrige, reformule, simplifie ou traduit le texte sélectionné, dans n'importe quelle application Windows, avec un raccourci clavier. Gratuit.
 
 | Raccourci | Action |
@@ -16,6 +18,7 @@ Le résultat remplace le texte seulement si la fenêtre d'origine est encore au 
 ## Ce qu'il faut
 
 - Windows 10 ou 11, Python 3.11+
+
 Un des trois, au choix :
 
 - **Claude Code** connecté à votre compte claude.ai (abonnement Pro ou Max). Sans clé API. Environ 2 secondes par correction.
