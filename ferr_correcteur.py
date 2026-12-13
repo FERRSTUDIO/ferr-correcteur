@@ -1,7 +1,7 @@
 """Ferr Correcteur : corriger, reformuler, simplifier, traduire le texte sélectionné.
 
 Alt+C correction · Alt+R reformulation · Alt+S simplification · Alt+T traduction · Alt+W consigne libre.
-Le texte part sur votre abonnement Claude (Claude Code) ou sur Ollama en local.
+Le texte part sur votre abonnement Claude (Claude Code) ou ChatGPT (Codex), ou sur Ollama en local.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import tkinter as tk
@@ -50,9 +51,11 @@ CONFIG_DEFAUT = {
         "traduction": "T",
         "consigne": "W",
     },
-    # abonnement = Claude Code (votre compte claude.ai), puis Ollama s'il échoue ; local = Ollama seulement
+    # abonnement = Claude Code, sinon Codex, puis Ollama s'ils échouent
+    # claude = Claude Code seulement · codex = Codex seulement · local = Ollama seulement
     "mode": "abonnement",
     "modele_abonnement": "sonnet",
+    "modele_codex": "",
 }
 
 LIBELLES = {
@@ -283,7 +286,12 @@ SANS_PREAMBULE = (
 )
 
 
-def appeler_abonnement(config: dict, systeme: str, paires: list[tuple[str, str]], utilisateur: str) -> str:
+def consignes_cli(systeme: str, paires: list[tuple[str, str]]) -> str:
+    exemples = "\n\n".join(f"Example input:\n<texte>\n{a}\n</texte>\nExample output:\n{b}" for a, b in paires)
+    return "\n\n".join(x for x in (systeme, exemples, SANS_PREAMBULE) if x)
+
+
+def appeler_claude(config: dict, systeme: str, paires: list[tuple[str, str]], utilisateur: str) -> str:
     """Claude Code en ligne de commande, sur l'abonnement claude.ai (pas de clé API).
 
     Sans réglages, outils ni MCP, il démarre en ~2 s au lieu de ~30 s.
@@ -291,8 +299,7 @@ def appeler_abonnement(config: dict, systeme: str, paires: list[tuple[str, str]]
     exe = shutil.which("claude")
     if not exe:
         raise RuntimeError("claude introuvable")
-    exemples = "\n\n".join(f"Example input:\n<texte>\n{a}\n</texte>\nExample output:\n{b}" for a, b in paires)
-    consignes = "\n\n".join(x for x in (systeme, exemples, SANS_PREAMBULE) if x)
+    consignes = consignes_cli(systeme, paires)
     r = subprocess.run(
         [exe, "-p", "--output-format", "json", "--model", config.get("modele_abonnement", "sonnet"),
          "--tools", "", "--setting-sources", "", "--no-session-persistence", "--system-prompt", consignes],
@@ -308,20 +315,52 @@ def appeler_abonnement(config: dict, systeme: str, paires: list[tuple[str, str]]
     return donnees["result"]
 
 
+def appeler_codex(config: dict, systeme: str, paires: list[tuple[str, str]], utilisateur: str) -> str:
+    """Codex en ligne de commande, sur l'abonnement ChatGPT (pas de clé API). ~4 s.
+
+    Sans réglages ni règles de l'utilisateur, en lecture seule, sans session gardée.
+    """
+    exe = shutil.which("codex")
+    if not exe:
+        raise RuntimeError("codex introuvable")
+    consigne = consignes_cli(systeme, paires) + "\n\n" + utilisateur
+    modele = config.get("modele_codex") or ""
+    with tempfile.TemporaryDirectory(prefix="ferr-correcteur-") as dossier:
+        sortie = Path(dossier) / "reponse.txt"
+        r = subprocess.run(
+            [exe, "exec", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
+             "-s", "read-only", "-c", "model_reasoning_effort=low", "--color", "never",
+             *(["-m", modele] if modele else []), "-o", str(sortie), "-"],
+            input=consigne, capture_output=True, text=True, check=False, encoding="utf-8", timeout=90,
+            cwd=dossier, creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        resultat = sortie.read_text(encoding="utf-8").strip() if sortie.exists() else ""
+    if r.returncode != 0 or not resultat:
+        raise RuntimeError(f"codex : {(r.stderr or r.stdout or '').strip()[-200:]}")
+    return resultat
+
+
+SERVICES = {"claude": appeler_claude, "codex": appeler_codex}
+ORDRE = {"abonnement": ["claude", "codex"], "claude": ["claude"], "codex": ["codex"], "local": []}
+
+
 def generer(config: dict, outil: str, texte: str | None, consigne: str) -> str:
-    mode = config.get("mode", "abonnement")
     systeme, paires, utilisateur = construire(outil, config, texte, consigne)
-    if mode == "abonnement":
+    ordre = ORDRE.get(config.get("mode", "abonnement"), ORDRE["abonnement"])
+    erreurs = []
+    for nom in ordre:
         try:
-            return appeler_abonnement(config, systeme, paires, utilisateur)
+            return SERVICES[nom](config, systeme, paires, utilisateur)
         except (RuntimeError, OSError, subprocess.SubprocessError) as e:
-            # connexion claude.ai expirée, quota de 5 h atteint… : Ollama prend le relais s'il est installé
-            journal(f"abonnement indisponible ({e}) : passage par Ollama")
-            try:
-                return appeler_ollama(config, systeme, paires, utilisateur)
-            except requests.ConnectionError:
-                raise ErreurService("Claude indisponible (connexion ou quota) et Ollama absent") from e
-    return appeler_ollama(config, systeme, paires, utilisateur)
+            # pas installé, connexion expirée, quota atteint… : le suivant prend le relais
+            journal(f"{nom} indisponible ({e})")
+            erreurs.append(nom.capitalize())
+    try:
+        return appeler_ollama(config, systeme, paires, utilisateur)
+    except requests.ConnectionError as e:
+        if not erreurs:
+            raise
+        raise ErreurService(f"{' et '.join(erreurs)} indisponible (installation, connexion ou quota) et Ollama absent") from e
 
 
 NUMERO = re.compile(r"^(\s*)(\d+)([.)])")
@@ -358,7 +397,7 @@ def nettoyer(resultat: str, original: str) -> str:
 
 
 def prechauffer(config: dict) -> None:
-    if config.get("mode") == "abonnement":
+    if config.get("mode", "abonnement") != "local":
         return
     try:
         requests.post(

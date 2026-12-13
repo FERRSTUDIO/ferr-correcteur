@@ -16,8 +16,13 @@ Le résultat remplace le texte seulement si la fenêtre d'origine est encore au 
 ## Ce qu'il faut
 
 - Windows 10 ou 11, Python 3.11+
-- **Claude Code** connecté à votre compte claude.ai (abonnement Pro ou Max) : c'est lui qui corrige, sans clé API. Environ 2 secondes par correction.
-- Ou, à défaut, **Ollama** en local (`ollama pull gemma3:12b`), plus lent.
+Un des trois, au choix :
+
+- **Claude Code** connecté à votre compte claude.ai (abonnement Pro ou Max). Sans clé API. Environ 2 secondes par correction.
+- **Codex** connecté à votre compte ChatGPT (abonnement Plus ou Pro) : `npm install -g @openai/codex` puis `codex login`. Sans clé API. Environ 4 secondes.
+- **Ollama** en local (`ollama pull gemma3:12b`), sans compte, plus lent.
+
+Par défaut, il prend Claude Code s'il est installé, sinon Codex, et Ollama en secours si l'abonnement ne répond pas (connexion expirée, quota atteint).
 
 ## Installer
 
@@ -37,8 +42,9 @@ Pour le lancer au démarrage de Windows : un raccourci vers `pythonw ferr_correc
 
 | Clé | Rôle |
 |---|---|
-| `mode` | `abonnement` (Claude Code, puis Ollama s'il échoue) ou `local` (Ollama seulement) |
+| `mode` | `abonnement` (Claude Code, sinon Codex, puis Ollama), `claude`, `codex` ou `local` (Ollama seulement) |
 | `modele_abonnement` | modèle Claude : `sonnet` par défaut |
+| `modele_codex` | modèle Codex : vide = celui par défaut de Codex |
 | `modele`, `ollama_url` | modèle et adresse d'Ollama |
 | `langue_1`, `langue_2`, `variante_anglais` | langues de la traduction |
 | `ton_reformulation` | ton de la reformulation |
@@ -49,7 +55,7 @@ En cas de souci : `journal.txt` dans le dossier.
 
 ## Confidentialité
 
-Le texte part vers Claude par votre propre compte, ou reste sur votre PC avec Ollama. Rien ne passe par un serveur tiers.
+Le texte part vers Claude ou ChatGPT par votre propre compte, ou reste sur votre PC avec Ollama. Rien ne passe par un serveur tiers.
 Les dernières corrections sont gardées dans `historique.json`, en local.
 
 ## Licence
